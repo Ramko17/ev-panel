@@ -398,6 +398,8 @@ class _HomePageState extends State<HomePage> {
   String user = '';
   String pass = '';
   String? _pendingMode;
+  String _lastCmd = '';
+  DateTime _lastCmdAt = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _pendingAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   @override
@@ -948,12 +950,38 @@ class _HomePageState extends State<HomePage> {
   }
 
   // ---------- Dizel ısıtıcı kartı ----------
+  void _toast(String text) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(text), duration: const Duration(seconds: 2)),
+      );
+  }
+
   void _sendCmd(String field, String msg) {
     final c = client;
-    if (c == null || !connected) return;
+    if (c == null || !connected) {
+      _toast('Komut gönderilemedi: broker bağlı değil');
+      return;
+    }
     final b = MqttClientPayloadBuilder()..addString(msg);
     c.publishMessage(
         'ev/isitici/komut/$field', MqttQos.atLeastOnce, b.payload!);
+    setState(() {
+      _lastCmd = '$field = $msg';
+      _lastCmdAt = DateTime.now();
+    });
+    _toast('Gönderildi: $field = $msg');
+  }
+
+  String _details(Map<String, String> f) {
+    final keys = f.keys.toList()..sort();
+    final lines = <String>[for (final k in keys) '$k: ${f[k]}'];
+    final ago = DateTime.now().difference(_lastCmdAt).inSeconds;
+    lines.add(_lastCmd.isEmpty
+        ? 'son komut: yok'
+        : 'son komut: $_lastCmd ($ago sn önce)');
+    return lines.join('\n');
   }
 
   void _selectMode(bool termostat) {
@@ -1074,6 +1102,7 @@ class _HomePageState extends State<HomePage> {
     final sogutma = evre == 'Sogutma';
     final calisiyor = evre == 'Calisiyor';
     final baslatma = evre.startsWith('Baslatma');
+    final running = acik || calisiyor || baslatma;
     final reportedMod = f['mod'];
     final secs = DateTime.now().difference(_pendingAt).inSeconds;
     final pendingActive =
@@ -1158,8 +1187,12 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
           if (on && !panelOk)
-            _banner(p.offline, Icons.bluetooth_disabled,
-                'Isıtıcı paneline bağlı değil, komutlar kapalı'),
+            _banner(
+                p.offline,
+                Icons.bluetooth_disabled,
+                running
+                    ? 'Isıtıcı paneline bağlı değil, komutlar kapalı. Kapatmak için panelin kendi tuşunu kullanın'
+                    : 'Isıtıcı paneline bağlı değil, komutlar kapalı'),
           if (hataKodu != 0)
             _banner(p.offline, Icons.warning_amber_rounded,
                 'HATA: ${f['hata_mesaji'] ?? 'kod $hataKodu'}'),
@@ -1301,7 +1334,7 @@ class _HomePageState extends State<HomePage> {
                 SizedBox(
                   width: double.infinity,
                   height: 54,
-                  child: acik
+                  child: running
                       ? OutlinedButton.icon(
                           onPressed:
                               canUse ? () => _sendCmd('guc', 'OFF') : null,
@@ -1335,6 +1368,30 @@ class _HomePageState extends State<HomePage> {
                             foregroundColor: Colors.black,
                           ),
                         ),
+                ),
+              ],
+            ),
+          ),
+          Theme(
+            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+            child: ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: EdgeInsets.zero,
+              title: Text(
+                'Teknik ayrıntılar',
+                style: TextStyle(fontSize: 13, color: p.muted),
+              ),
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    _details(f),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: p.muted,
+                      fontFamily: 'monospace',
+                    ),
+                  ),
                 ),
               ],
             ),
