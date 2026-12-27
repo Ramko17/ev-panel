@@ -975,7 +975,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   String _details(Map<String, String> f) {
-    final keys = f.keys.toList()..sort();
+    final keys = f.keys.where((k) => k != 'debug').toList()..sort();
     final lines = <String>[for (final k in keys) '$k: ${f[k]}'];
     final ago = DateTime.now().difference(_lastCmdAt).inSeconds;
     lines.add(_lastCmd.isEmpty
@@ -1015,7 +1015,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _heaterAdjust(CardData c, int diff) {
-    final termostat = c.fields['mod'] == '2';
+    final termostat = (double.tryParse(c.fields['mod'] ?? '') ?? 0).round() == 2;
     final key = termostat ? 'hedef' : 'kademe';
     final now =
         (double.tryParse(c.fields[key] ?? '') ?? (termostat ? 20 : 1)).round();
@@ -1098,12 +1098,13 @@ class _HomePageState extends State<HomePage> {
     final panelOk = f['panel'] != 'OFF';
     final canUse = on && connected && panelOk;
     final evre = f['evre'] ?? '—';
-    final acik = f['acik'] == '1';
+    final acik = (double.tryParse(f['acik'] ?? '') ?? 0) > 0.5;
     final sogutma = evre == 'Sogutma';
     final calisiyor = evre == 'Calisiyor';
     final baslatma = evre.startsWith('Baslatma');
     final running = acik || calisiyor || baslatma;
-    final reportedMod = f['mod'];
+    final modNum = double.tryParse(f['mod'] ?? '');
+    final reportedMod = modNum == null ? null : modNum.round().toString();
     final secs = DateTime.now().difference(_pendingAt).inSeconds;
     final pendingActive =
         _pendingMode != null && reportedMod != _pendingMode && secs < 12;
@@ -1195,7 +1196,7 @@ class _HomePageState extends State<HomePage> {
                     : 'Isıtıcı paneline bağlı değil, komutlar kapalı'),
           if (hataKodu != 0)
             _banner(p.offline, Icons.warning_amber_rounded,
-                'HATA: ${f['hata_mesaji'] ?? 'kod $hataKodu'}'),
+                'HATA (kod $hataKodu): ${f['hata_mesaji'] ?? '-'}'),
           if (sogutma)
             _banner(p.cold, Icons.ac_unit,
                 'Soğutma sürüyor, bitmeden elektriği kesmeyin'),
