@@ -970,6 +970,7 @@ class _HomePageState extends State<HomePage> {
     setState(() {
       _lastCmd = '$field = $msg';
       _lastCmdAt = DateTime.now();
+      if (field == 'guc') _pendingMode = null;
     });
     _toast('Gönderildi: $field = $msg');
   }
@@ -1092,6 +1093,179 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  // ---------- Yakıt tahmini ----------
+  Future<void> _refillDialog(Map<String, String> f) async {
+    final kap = double.tryParse(f['yakit_kapasite'] ?? '');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Depo dolduruldu mu?'),
+        content: Text(kap == null
+            ? 'Kalan yakıt depo kapasitesine ayarlanacak.'
+            : 'Kalan yakıt depo kapasitesine (${kap.toStringAsFixed(1)} L) ayarlanacak.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Vazgeç'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Evet, doldu'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) _sendCmd('yakit_doldur', 'PRESS');
+  }
+
+  Future<void> _fuelSettings(Map<String, String> f) async {
+    final kapC = TextEditingController(text: f['yakit_kapasite'] ?? '');
+    final litC = TextEditingController();
+    final katC = TextEditingController(text: f['yakit_katsayi'] ?? '');
+    const kb = TextInputType.numberWithOptions(decimal: true);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Yakıt ayarları'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: kapC,
+                keyboardType: kb,
+                decoration:
+                    const InputDecoration(labelText: 'Depo kapasitesi (L)'),
+              ),
+              TextField(
+                controller: litC,
+                keyboardType: kb,
+                decoration: const InputDecoration(
+                    labelText: 'Kalan yakıt (L), boşsa değişmez'),
+              ),
+              TextField(
+                controller: katC,
+                keyboardType: kb,
+                decoration: const InputDecoration(
+                    labelText: 'Düzeltme katsayısı (1.0 = tablo)'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Vazgeç'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Kaydet'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    double? parse(String t) => double.tryParse(t.trim().replaceAll(',', '.'));
+    final kap = parse(kapC.text);
+    final lit = parse(litC.text);
+    final kat = parse(katC.text);
+    if (kap != null && kap >= 1 && kap <= 100) {
+      _sendCmd('kapasite', kap.toString());
+    }
+    if (lit != null && lit >= 0 && lit <= 100) {
+      _sendCmd('yakit_ayar', lit.toString());
+    }
+    if (kat != null && kat >= 0.5 && kat <= 2.0) {
+      _sendCmd('katsayi', kat.toString());
+    }
+  }
+
+  Widget _fuelSection(Pal p, Map<String, String> f, bool running, bool online) {
+    final litre = double.tryParse(f['yakit'] ?? '');
+    final kap = double.tryParse(f['yakit_kapasite'] ?? '');
+    final pct = double.tryParse(f['yakit_yuzde'] ?? '');
+    final tuk = double.tryParse(f['tuketim'] ?? '');
+    final known = litre != null && pct != null && litre >= 0 && pct >= 0;
+    final double frac =
+        (known ? pct! / 100.0 : 0.0).clamp(0.0, 1.0).toDouble();
+    final Color col = !known
+        ? p.muted
+        : (frac > 0.5 ? p.online : (frac > 0.2 ? p.lamp : p.offline));
+    final String valueText = !known
+        ? '—'
+        : '${litre!.toStringAsFixed(1)}${kap == null ? '' : ' / ${kap.toStringAsFixed(1)}'} L';
+    String info;
+    if (!known) {
+      info = 'Henüz ayarlanmadı. Depoyu doldurduysanız "Depoyu doldurdum"a basın.';
+    } else if (running && tuk != null && tuk > 0 && litre! > 0) {
+      final mins = (litre / tuk * 60).round();
+      info =
+          'Tüketim ${tuk.toStringAsFixed(2)} L/sa · yaklaşık ${mins ~/ 60} sa ${mins % 60} dk yeter';
+    } else {
+      info = 'Tahmin, ısıtıcı çalışırken güncellenir';
+    }
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: p.soft,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: p.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.local_gas_station, size: 20, color: col),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Yakıt (tahmini)',
+                  style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: p.ink),
+                ),
+              ),
+              Text(
+                valueText,
+                style: TextStyle(
+                    fontSize: 16, fontWeight: FontWeight.w800, color: col),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              value: frac,
+              minHeight: 12,
+              backgroundColor: p.line,
+              valueColor: AlwaysStoppedAnimation<Color>(col),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(info, style: TextStyle(fontSize: 12.5, color: p.muted)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              FilledButton.tonal(
+                onPressed: online ? () => _refillDialog(f) : null,
+                child: const Text('Depoyu doldurdum'),
+              ),
+              OutlinedButton(
+                onPressed: online ? () => _fuelSettings(f) : null,
+                child: const Text('Ayarlar'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _heaterTile(CardData c, bool on) {
     final p = Pal.of(context);
     final f = c.fields;
@@ -1106,9 +1280,12 @@ class _HomePageState extends State<HomePage> {
     final modNum = double.tryParse(f['mod'] ?? '');
     final reportedMod = modNum == null ? null : modNum.round().toString();
     final secs = DateTime.now().difference(_pendingAt).inSeconds;
-    final pendingActive =
-        _pendingMode != null && reportedMod != _pendingMode && secs < 12;
-    final modeTimeout = _pendingMode != null &&
+    final pendingActive = running &&
+        _pendingMode != null &&
+        reportedMod != _pendingMode &&
+        secs < 12;
+    final modeTimeout = running &&
+        _pendingMode != null &&
         reportedMod != _pendingMode &&
         secs >= 12 &&
         secs < 45;
@@ -1244,6 +1421,10 @@ class _HomePageState extends State<HomePage> {
               );
             },
           ),
+          if (f.containsKey('yakit')) ...[
+            const SizedBox(height: 14),
+            _fuelSection(p, f, running, on && connected),
+          ],
           const SizedBox(height: 18),
           Opacity(
             opacity: canUse ? 1.0 : 0.5,
@@ -1295,7 +1476,15 @@ class _HomePageState extends State<HomePage> {
                     Icons.info_outline,
                     'Panel mod değişikliğini bildirmedi (bildirilen mod: ${reportedMod == '2' ? 'Termostat' : 'Manuel'})',
                   ),
-                if (!termostat && !pendingActive)
+                if (!running)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Text(
+                      'Isıtıcı kapalıyken mod değişikliği panele yansımayabilir',
+                      style: TextStyle(fontSize: 12, color: p.muted),
+                    ),
+                  ),
+                if (!termostat && !pendingActive && running)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 10),
                     child: Text(
