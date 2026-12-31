@@ -972,7 +972,6 @@ class _HomePageState extends State<HomePage> {
       _lastCmdAt = DateTime.now();
       if (field == 'guc') _pendingMode = null;
     });
-    _toast('Gönderildi: $field = $msg');
   }
 
   String _details(Map<String, String> f) {
