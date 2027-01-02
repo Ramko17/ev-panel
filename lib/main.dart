@@ -155,6 +155,9 @@ ThemeData buildTheme(Pal p, Brightness b) {
 final ValueNotifier<ThemeMode> themeNotifier =
     ValueNotifier<ThemeMode>(ThemeMode.system);
 
+// "Teknik ayrıntılar" bölümünü ısıtıcı kartında göstermek için true yapın.
+const bool kTeknikGoster = false;
+
 void main() => runApp(const EvApp());
 
 class EvApp extends StatelessWidget {
@@ -1561,6 +1564,7 @@ class _HomePageState extends State<HomePage> {
               ],
             ),
           ),
+          if (kTeknikGoster)
           Theme(
             data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
             child: ExpansionTile(
